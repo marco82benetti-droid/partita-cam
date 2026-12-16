@@ -172,6 +172,14 @@ input[type=file]{padding:8px;font-size:14px}
   <button class="ghost" id="pickCancel">Annulla</button>
 </div></div>
 
+<!-- conferma interna (le finestre di sistema su iPhone bloccano la fotocamera) -->
+<div class="sheet hide" id="ask" style="z-index:25;align-items:center"><div style="border-radius:18px;max-width:460px">
+  <h3 id="askMsg"></h3>
+  <p class="note" id="askSub"></p>
+  <button class="big" id="askYes">Sì</button>
+  <button class="ghost" id="askNo">Annulla</button>
+</div></div>
+
 <!-- menu -->
 <div class="sheet hide" id="menu"><div>
   <h3>Partita</h3>
@@ -208,7 +216,7 @@ input[type=file]{padding:8px;font-size:14px}
 <canvas id="ccv"></canvas>
 
 <script>
-const VERSION = '1.6';
+const VERSION = '1.7';
 document.querySelectorAll('.vnum').forEach(e => e.textContent = VERSION);
 const $ = id => document.getElementById(id);
 
@@ -258,9 +266,11 @@ $('openCam').onclick = async () => {
   video.srcObject = camStream; await video.play().catch(()=>{});
   cv.width = W; cv.height = H;
   const saved = load('pc_state', null);
-  if (saved && saved.events && (saved.events.length || saved.sH || saved.sA) && !recording &&
-      confirm('Vuoi continuare la partita precedente (punteggio ed eventi)?\nAnnulla = nuova partita.')) st = saved;
-  else { st = newState(); saveSt(); }
+  st = newState();
+  if (saved && saved.events && (saved.events.length || saved.sH || saved.sA) && !recording)
+    ask('Continuare la partita precedente?', `Risultato ${saved.sH}-${saved.sA}, ${saved.events.length} eventi.`, 'Sì, continua',
+        () => { st = saved; saveSt(); updClipCount(); }, 'No, partita nuova', () => saveSt());
+  else saveSt();
   setupZoom();
   buildBar(); updClipCount();
   $('setup').classList.add('hide'); $('rec').classList.remove('hide');
@@ -314,10 +324,30 @@ cv.addEventListener('pointermove', e => {
 const zEnd = e => { if (zGest && e.pointerId === zGest.id) { zGest = null; clearTimeout(zHintTm); zHintTm = setTimeout(() => $('zoomTxt').classList.remove('on'), 800); } };
 cv.addEventListener('pointerup', zEnd); cv.addEventListener('pointercancel', zEnd);
 
+let lastKick = 0, camFixing = false;
+function camWatchdog(){
+  if (!camStream || now() - lastKick < 700) return;
+  const tr = camStream.getVideoTracks()[0];
+  if (tr && tr.readyState === 'ended') { lastKick = now(); reopenCamera(); return; }
+  if (video.paused) { lastKick = now(); video.play().catch(() => {}); }
+}
+async function reopenCamera(){
+  if (camFixing) return; camFixing = true;
+  try {
+    const H = cfg.q === '1080' ? 1080 : 720, W = H * 16 / 9;
+    const ns = await navigator.mediaDevices.getUserMedia({video: {facingMode: {ideal: 'environment'}, width: {ideal: W}, height: {ideal: H}, frameRate: {ideal: 30}}});
+    const old = camStream;
+    ns.getVideoTracks().forEach(t => { old.getVideoTracks().forEach(o => { old.removeTrack(o); o.stop(); }); old.addTrack(t); });
+    video.srcObject = old; await video.play().catch(() => {});
+    setupZoom(); toast('📷 Fotocamera ripristinata');
+  } catch (e) {}
+  camFixing = false;
+}
+video.addEventListener('pause', () => { if (camStream) setTimeout(() => video.play().catch(() => {}), 50); });
 let wakeLock = null;
 async function wake(){ try { wakeLock = await navigator.wakeLock?.request('screen'); } catch(e) {} }
 document.addEventListener('visibilitychange', () => {
-  if (document.visibilityState === 'visible') wake();
+  if (document.visibilityState === 'visible') { wake(); if (camStream) video.play().catch(() => {}); }
   else if (recording) toast('⚠️ Tieni l\'app aperta!');
 });
 
@@ -347,6 +377,7 @@ function draw(){
     ctx.drawImage(video, (W - vw*k)/2, (H - vh*k)/2, vw*k, vh*k);
   }
   if (zTrack) stepZoom();
+  camWatchdog();
   drawBug(); drawBanner();
   if (!$('rec').classList.contains('hide')) { setClockBtn(); updRec(); requestAnimationFrame(draw); }
 }
@@ -485,10 +516,21 @@ function updHalfCtl(){
   if (txt && b.textContent !== txt) b.textContent = txt;
 }
 let halfPauseTm = null;
+// conferma dentro l'app: onYes parte direttamente dal tocco su "Sì"
+function ask(msg, sub, yesLabel, onYes, noLabel, onNo){
+  $('askMsg').textContent = msg; $('askSub').textContent = sub || '';
+  $('askYes').textContent = yesLabel || 'Sì'; $('askNo').textContent = noLabel || 'Annulla';
+  $('askYes').onclick = () => { $('ask').classList.add('hide'); onYes && onYes(); };
+  $('askNo').onclick = () => { $('ask').classList.add('hide'); onNo && onNo(); };
+  $('ask').classList.remove('hide');
+}
 const scoreLine = () => `${short(cfg.home)}  ${st.sH} - ${st.sA}  ${short(cfg.away)}`;
 $('halfCtl').onclick = () => {
-  if (st.half === 1) {
-    if (!confirm('Fine del primo tempo?')) return;
+  if (st.half === 1) ask('Fine del primo tempo?', 'Dopo 3 secondi la registrazione va in pausa.', '⏹ Fine 1° tempo', endFirstHalf);
+  else if (!st.started2) startSecondHalf();
+  else ask('Fine partita?', 'La registrazione si ferma, video e clip vengono salvati in automatico.', '🏁 Fine partita', endMatch);
+};
+function endFirstHalf(){
     st.clockRun = false; st.half = 2; st.clockBase = (+cfg.half || 30) * 60; st.started2 = false;
     banner = {tag: '⏱ FINE 1° TEMPO', text: scoreLine(), color: '#455a64', until: now() + 7000};
     if (recording && !paused) {
@@ -496,14 +538,17 @@ $('halfCtl').onclick = () => {
       clearTimeout(halfPauseTm);
       halfPauseTm = setTimeout(() => pauseRec('⏸ Intervallo: registrazione in pausa'), 3000);   // 3 s per avere la scritta nel video
     } else toast('Fine 1° tempo');
-  } else if (!st.started2) {
+    saveSt(); updHalfCtl();
+}
+function startSecondHalf(){
     st.clockStart = now(); st.clockRun = true; st.started2 = true;
     banner = {tag: '▶ INIZIO 2° TEMPO', text: scoreLine(), color: '#2e7d32', until: now() + 7000};
     clearTimeout(halfPauseTm);
     if (recording && paused) resumeRec('Inizio 2° tempo<br><small>⏺ registrazione ripresa</small>');
     else toast('Inizio 2° tempo');
-  } else {
-    if (!confirm('Fine partita?\nLa registrazione si ferma e le clip vengono create in automatico.')) return;
+    saveSt(); updHalfCtl();
+}
+function endMatch(){
     prepClipEngine();                       // va fatto subito, dentro il tocco
     st.clockBase = matchSec(); st.clockRun = false; st.ended = true;
     banner = {tag: '🏁 FINALE', text: scoreLine(), color: '#c62828', until: now() + 7000};
@@ -511,12 +556,11 @@ $('halfCtl').onclick = () => {
       toast('🏁 Fine partita<br><small>chiudo la registrazione…</small>');
       setTimeout(stopRecording, 3000);      // 3 secondi per avere la scritta FINALE nel video
     } else toast('🏁 Fine partita');
-  }
-  saveSt(); updHalfCtl();
-};
+    saveSt(); updHalfCtl();
+}
 $('clockReset').onclick = () => { st.clockRun = false; st.clockBase = st.half === 2 ? (+cfg.half || 30) * 60 : 0; saveSt(); };
 $('exitBtn').onclick = () => {
-  if (recording) { alert('Prima ferma la registrazione.'); return; }
+  if (recording) { toast('Prima ferma la registrazione.'); return; }
   $('menu').classList.add('hide'); closeCamera();
 };
 function closeCamera(){
@@ -693,13 +737,18 @@ $('recBtn').onclick = () => {
 };
 
 async function startRec(){
-  if (!window.MediaRecorder) { alert('Questo browser non supporta la registrazione video.'); return; }
+  if (!window.MediaRecorder) { toast('Questo browser non supporta la registrazione video.'); return; }
   try {
     navigator.storage?.persist?.();
     const e = await navigator.storage?.estimate?.();
-    if (e && e.quota && e.quota - e.usage < 3e9 &&
-        !confirm(`Spazio per l'app quasi finito (${((e.quota - e.usage)/1e9).toFixed(1)} GB liberi). Una partita occupa 2–3 GB: elimina partite vecchie dall'archivio. Registrare comunque?`)) return;
+    if (e && e.quota && e.quota - e.usage < 3e9) {
+      ask('Spazio quasi finito', `Liberi per l'app: ${((e.quota - e.usage)/1e9).toFixed(1)} GB. Una partita occupa 2–3 GB: elimina le partite vecchie dall'archivio.`, 'Registra comunque', doStartRec);
+      return;
+    }
   } catch (e) {}
+  doStartRec();
+}
+function doStartRec(){
   const mime = pickMime();
   const out = cv.captureStream(30);
   camStream.getAudioTracks().forEach(t => out.addTrack(t));
@@ -737,11 +786,12 @@ function stopRecording(){
 }
 $('stopBtn').onclick = () => {
   $('menu').classList.add('hide');
-  if (!recording) { alert('Non stai registrando.'); return; }
-  if (!confirm('Fermare la registrazione?\nVideo e clip vengono salvati in automatico.')) return;
-  prepClipEngine();
-  st.clockBase = matchSec(); st.clockRun = false; st.ended = true; saveSt();
-  stopRecording();
+  if (!recording) { toast('Non stai registrando.'); return; }
+  ask('Fermare la registrazione?', 'Video e clip vengono salvati in automatico.', '■ Ferma e salva', () => {
+    prepClipEngine();
+    st.clockBase = matchSec(); st.clockRun = false; st.ended = true; saveSt();
+    stopRecording();
+  });
 };
 
 // a fine registrazione: salva tutto nell'archivio e crea le clip da sola
