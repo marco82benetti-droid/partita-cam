@@ -153,6 +153,7 @@ input[type=file]{padding:8px;font-size:14px}
   <button class="pill hide" id="halfCtl"></button>
 
   <div class="side">
+    <span class="pill" id="clipCount" style="font-size:13px">🎬 0 clip segnate</span>
     <button class="pill" id="undoBtn">↶ Annulla</button>
   </div>
 
@@ -215,7 +216,7 @@ input[type=file]{padding:8px;font-size:14px}
 </div></div>
 
 <script>
-const VERSION = '1.2';
+const VERSION = '1.3';
 document.querySelectorAll('.vnum').forEach(e => e.textContent = VERSION);
 const $ = id => document.getElementById(id);
 
@@ -268,7 +269,7 @@ $('openCam').onclick = async () => {
       confirm('Vuoi continuare la partita precedente (punteggio ed eventi)?\nAnnulla = nuova partita.')) st = saved;
   else { st = newState(); saveSt(); }
   setupZoom();
-  buildBar();
+  buildBar(); updClipCount();
   $('setup').classList.add('hide'); $('rec').classList.remove('hide');
   wake();
   requestAnimationFrame(draw);
@@ -405,14 +406,20 @@ function addEvent(ev, player, team){
     banner = {tag: ev.icon + ' ' + ev.banner, text: (player ? player.toUpperCase() : short(teamName(team))) + '   ' + min + "'",
               color: ev.id === 'giallo' ? '#c9a400' : ev.id === 'rosso' ? '#c62828' : teamColor(team), until: now() + 7000};
   }
-  toast(`${ev.icon} ${ev.label}${player ? ' – ' + player : ''} (${min}')` + (t === null ? '<br><small>non stai registrando</small>' : ''));
+  updClipCount();
+  toast(`${ev.icon} ${ev.label}${player ? ' – ' + player : ''} (${min}')` +
+        (t === null ? '<br><small>⚠️ non stai registrando: nessuna clip</small>' : '<br><small>🎬 clip segnata, la crei a fine partita</small>'));
+}
+function updClipCount(){
+  const n = st.events.filter(e => e.t !== null && e.t !== undefined).length;
+  $('clipCount').textContent = `🎬 ${n} clip segnat${n === 1 ? 'a' : 'e'}`;
 }
 
 $('undoBtn').onclick = () => {
   const e = st.events.pop(); if (!e) return;
   if (e.type === 'golH') st.sH = Math.max(0, st.sH - 1);
   if (e.type === 'golA') st.sA = Math.max(0, st.sA - 1);
-  banner = null; saveSt(); toast('Annullato: ' + e.label + (e.player ? ' – ' + e.player : ''));
+  banner = null; saveSt(); updClipCount(); toast('Annullato: ' + e.label + (e.player ? ' – ' + e.player : ''));
 };
 
 let toastTm;
@@ -526,7 +533,13 @@ async function startRec(){
   rec.onstop = finishRec;
   rec.start(4000);
   recording = true; paused = false; recAcc = 0; recStart = now();
-  wake(); toast('⏺ Registrazione avviata');
+  // il cronometro della partita parte insieme alla registrazione
+  if (!st.clockRun) {
+    st.clockStart = now(); st.clockRun = true;
+    if (st.half === 2) st.started2 = true;
+    saveSt();
+  }
+  wake(); toast('⏺ Registrazione avviata<br><small>cronometro partito</small>');
 }
 
 function updRec(){
@@ -560,7 +573,10 @@ async function openExport(sess){
   const ext = sess.mime.includes('webm') ? 'webm' : 'mp4';
   sess.file = sess.base + '.' + ext;
   session = sess;
-  $('expInfo').textContent = `${sess.file} · ${(outBlob.size/1e9).toFixed(2)} GB · ${st.events.length} eventi · risultato ${st.sH}-${st.sA}`;
+  const nClip = st.events.filter(e => e.t !== null && e.t !== undefined).length;
+  $('expInfo').innerHTML = `${sess.file} · ${(outBlob.size/1e9).toFixed(2)} GB · risultato ${st.sH}-${st.sA}<br>` +
+    (nClip ? `<b>Hai segnato ${nClip} clip.</b> Premi "Crea le clip qui" per ritagliarle (${+cfg.pre||20} s prima e ${+cfg.post||10} s dopo ogni tocco).`
+           : 'Nessuna clip segnata durante la registrazione.');
   $('expList').innerHTML = st.events.map(e => `${e.min}' ${e.label}${e.type.startsWith('gol') ? ' ' + e.team : ''}${e.player ? ' – ' + e.player : ''}${e.t === null ? ' <i>(fuori registrazione)</i>' : ''}`).join('<br>');
   $('exp').classList.remove('hide');
 }
