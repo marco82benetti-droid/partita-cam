@@ -53,6 +53,8 @@ label.sm{font-size:13px;color:var(--mut);display:block;margin:8px 0 4px}
 #zoom{writing-mode:vertical-lr;direction:rtl;width:34px;height:160px;padding:0;background:none;border:0}
 #rotate{position:absolute;top:calc(env(safe-area-inset-top) + 60px);left:50%;transform:translateX(-50%);background:rgba(0,0,0,.7);padding:8px 14px;border-radius:10px;font-size:14px;display:none}
 @media (orientation:portrait){#rotate{display:block}}
+#halfCtl{position:absolute;top:calc(env(safe-area-inset-top) + 58px);right:calc(env(safe-area-inset-right) + 10px);background:rgba(255,213,74,.92);color:#111}
+#halfCtl.go{background:rgba(46,125,50,.95);color:#fff}
 #toast{position:absolute;left:50%;top:40%;transform:translate(-50%,-50%);background:rgba(0,0,0,.8);padding:12px 18px;border-radius:12px;font-weight:700;opacity:0;transition:opacity .25s;pointer-events:none;text-align:center}
 #toast.show{opacity:1}
 
@@ -148,6 +150,7 @@ input[type=file]{padding:8px;font-size:14px}
     <button class="pill" id="clockBtn">▶ Crono</button>
     <button class="pill" id="recBtn"><span class="dot"></span><span id="recTxt">REC</span></button>
   </div>
+  <button class="pill hide" id="halfCtl"></button>
 
   <div class="side">
     <button class="pill" id="undoBtn">↶ Annulla</button>
@@ -212,7 +215,7 @@ input[type=file]{padding:8px;font-size:14px}
 </div></div>
 
 <script>
-const VERSION = '1.1';
+const VERSION = '1.2';
 document.querySelectorAll('.vnum').forEach(e => e.textContent = VERSION);
 const $ = id => document.getElementById(id);
 
@@ -428,7 +431,31 @@ document.querySelectorAll('[data-s]').forEach(b => b.onclick = () => {
 });
 $('halfBtn').onclick = () => {
   st.half = st.half === 1 ? 2 : 1; st.clockRun = false; st.clockBase = st.half === 2 ? (+cfg.half || 30) * 60 : 0;
-  saveSt(); fillMenu();
+  st.started2 = false; saveSt(); fillMenu();
+};
+
+/* tasto Fine 1° tempo / Avvio 2° tempo sotto il cronometro */
+function updHalfCtl(){
+  const b = $('halfCtl');
+  let txt = '', go = false;
+  if (st.half === 1) txt = '⏹ Fine 1° tempo';
+  else if (!st.started2) { txt = '▶ Avvio 2° tempo'; go = true; }
+  b.classList.toggle('hide', !txt); b.classList.toggle('go', go);
+  if (txt && b.textContent !== txt) b.textContent = txt;
+}
+const scoreLine = () => `${short(cfg.home)}  ${st.sH} - ${st.sA}  ${short(cfg.away)}`;
+$('halfCtl').onclick = () => {
+  if (st.half === 1) {
+    if (!confirm('Fine del primo tempo?')) return;
+    st.clockRun = false; st.half = 2; st.clockBase = (+cfg.half || 30) * 60; st.started2 = false;
+    banner = {tag: '⏱ FINE 1° TEMPO', text: scoreLine(), color: '#455a64', until: now() + 7000};
+    toast('Fine 1° tempo');
+  } else {
+    st.clockStart = now(); st.clockRun = true; st.started2 = true;
+    banner = {tag: '▶ INIZIO 2° TEMPO', text: scoreLine(), color: '#2e7d32', until: now() + 7000};
+    toast('Inizio 2° tempo');
+  }
+  saveSt(); updHalfCtl();
 };
 $('clockReset').onclick = () => { st.clockRun = false; st.clockBase = st.half === 2 ? (+cfg.half || 30) * 60 : 0; saveSt(); };
 $('exitBtn').onclick = () => {
@@ -506,6 +533,7 @@ function updRec(){
   const b = $('recBtn');
   b.classList.toggle('on', recording && !paused); b.classList.toggle('paused', recording && paused);
   $('recTxt').textContent = recording ? (paused ? 'PAUSA ' : '') + fmt(recSec()) : 'REC';
+  updHalfCtl();
 }
 
 $('stopBtn').onclick = () => {
