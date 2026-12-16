@@ -66,6 +66,14 @@ label.sm{font-size:13px;color:var(--mut);display:block;margin:8px 0 4px}
 .sc{display:flex;align-items:center;gap:10px;justify-content:space-between;margin:8px 0}
 .sc button{background:#1f2737;border-radius:10px;width:48px;height:44px;font-size:22px;font-weight:800}
 .evlist{font-size:14px;line-height:1.6;margin-top:10px;color:var(--mut)}
+.prog{height:8px;background:#0e131d;border-radius:4px;overflow:hidden;margin-top:10px}
+.prog i{display:block;height:100%;width:0;background:var(--acc)}
+.clipRow{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:9px 0;border-bottom:1px solid var(--line);font-size:14px}
+.clipRow button{background:#1f2737;border-radius:10px;padding:9px 14px;font-weight:700;flex:0 0 auto}
+input[type=file]{padding:8px;font-size:14px}
+#clipper{z-index:20;align-items:center}
+#clipper>div{border-radius:18px}
+#ccv{width:100%;border-radius:10px;background:#000;display:block}
 </style>
 </head>
 <body>
@@ -103,10 +111,30 @@ label.sm{font-size:13px;color:var(--mut);display:block;margin:8px 0 4px}
       <div style="flex:1"><label class="sm">Qualità video</label>
         <select id="q"><option value="720">720p (consigliata)</option><option value="1080">1080p</option></select></div>
     </div>
+    <div class="row">
+      <div style="flex:1"><label class="sm">Clip: secondi prima del tocco</label><input id="pre" type="number" min="3" max="60"></div>
+      <div style="flex:1"><label class="sm">Clip: secondi dopo</label><input id="post" type="number" min="2" max="60"></div>
+    </div>
     <p class="note">Una partita intera a 720p occupa circa 2–3 GB. Tieni il telefono in orizzontale, su un supporto, collegato a un powerbank: lo schermo deve restare acceso e l'app aperta per tutta la registrazione.</p>
   </div>
 
   <button class="big" id="openCam">Apri la fotocamera</button>
+
+  <div id="clipsReady" class="card hide">
+    <h2>Clip pronte</h2>
+    <p class="note">Hai <b id="clipsCount"></b> clip salvate nell'app.</p>
+    <button class="ghost" id="openClips">Vedi e salva le clip</button>
+  </div>
+
+  <div class="card">
+    <h2>✂️ Clip da una partita già salvata</h2>
+    <label class="sm">1. Il video della partita (da Foto o File)</label>
+    <input type="file" id="pickVid" accept="video/*">
+    <label class="sm">2. Il file degli eventi (.json)</label>
+    <input type="file" id="pickJson" accept=".json,application/json">
+    <p class="note" id="pickInfo"></p>
+    <button class="ghost" id="makeFromFiles">Crea le clip</button>
+  </div>
 </section>
 
 <!-- ============ REC ============ -->
@@ -157,19 +185,39 @@ label.sm{font-size:13px;color:var(--mut);display:block;margin:8px 0 4px}
   <h3>Registrazione pronta</h3>
   <p class="note" id="expInfo"></p>
   <button class="big" id="saveVid">Salva video</button>
-  <button class="ghost" id="saveJson">Salva eventi (per tagliare le clip)</button>
+  <button class="big" id="makeClipsBtn" style="background:#2e7d32;color:#fff">✂️ Crea le clip qui</button>
+  <button class="ghost" id="saveJson">Salva eventi (.json)</button>
   <div class="evlist" id="expList"></div>
   <button class="ghost" id="freeBtn" style="background:#4a1d1d">Ho salvato tutto: libera spazio</button>
   <button class="ghost" id="expClose">Chiudi</button>
 </div></div>
 
+<!-- creazione clip -->
+<div class="sheet hide" id="clipper"><div>
+  <h3 id="cTitle">Creo le clip…</h3>
+  <canvas id="ccv"></canvas>
+  <div class="prog"><i id="cBar"></i></div>
+  <p class="note" id="cInfo">Tieni l'app aperta e lo schermo acceso.</p>
+  <button class="ghost" id="cStop">Interrompi</button>
+</div></div>
+
+<!-- elenco clip -->
+<div class="sheet hide" id="clips"><div>
+  <h3>Clip pronte</h3>
+  <div id="clipList"></div>
+  <button class="big" id="saveAll">Salva tutte</button>
+  <p class="note">Nel menu che si apre scegli "Salva N video": finiscono nelle Foto.</p>
+  <button class="ghost" id="delClips" style="background:#4a1d1d">Elimina le clip dall'app</button>
+  <button class="ghost" id="clipsClose">Chiudi</button>
+</div></div>
+
 <script>
-const VERSION = '1.0';
+const VERSION = '1.1';
 document.querySelectorAll('.vnum').forEach(e => e.textContent = VERSION);
 const $ = id => document.getElementById(id);
 
 /* ---------- stato ---------- */
-const DEF = {home:'Casa', away:'Ospiti', homeColor:'#1e6fd9', awayColor:'#d93a1e', rosterH:'', rosterA:'', half:30, q:'720'};
+const DEF = {home:'Casa', away:'Ospiti', homeColor:'#1e6fd9', awayColor:'#d93a1e', rosterH:'', rosterA:'', half:30, q:'720', pre:20, post:10};
 const load = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) || d; } catch(e) { return d; } };
 const save = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch(e) {} };
 let cfg = Object.assign({}, DEF, load('pc_cfg', {}));
@@ -189,7 +237,7 @@ const EVENTS = [
 ];
 
 /* ---------- setup ---------- */
-const fields = ['home','away','homeColor','awayColor','rosterH','rosterA','half','q'];
+const fields = ['home','away','homeColor','awayColor','rosterH','rosterA','half','q','pre','post'];
 fields.forEach(f => { $(f).value = cfg[f]; $(f).addEventListener('input', () => { cfg[f] = $(f).value; save('pc_cfg', cfg); }); });
 const roster = txt => (txt||'').split('\n').map(s => s.trim()).filter(Boolean);
 const teamName = t => (t === 'A' ? cfg.away : cfg.home) || (t === 'A' ? 'Ospiti' : 'Casa');
@@ -393,8 +441,12 @@ $('exitBtn').onclick = () => {
 let dbP = null;
 function db(){
   return dbP ||= new Promise((res, rej) => {
-    const r = indexedDB.open('partitacam', 1);
-    r.onupgradeneeded = () => r.result.createObjectStore('chunks', {keyPath: ['sid','seq']});
+    const r = indexedDB.open('partitacam', 2);
+    r.onupgradeneeded = () => {
+      const d = r.result;
+      if (!d.objectStoreNames.contains('chunks')) d.createObjectStore('chunks', {keyPath: ['sid','seq']});
+      if (!d.objectStoreNames.contains('clips')) d.createObjectStore('clips', {keyPath: 'id', autoIncrement: true});
+    };
     r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error);
   });
 }
@@ -515,6 +567,209 @@ $('expClose').onclick = () => $('exp').classList.add('hide');
   $('recoverBtn').onclick = async () => { st = load('pc_state', newState()); await openExport(s); };
   $('discardBtn').onclick = async () => { if (!confirm('Eliminare definitivamente?')) return; await idbClear(); localStorage.removeItem('pc_session'); $('recoverBox').classList.add('hide'); };
 })();
+
+/* ---------- CLIP SULL'IPHONE ----------
+   Il video registrato viene riprodotto dal punto giusto e ri-registrato per la durata della clip.
+   Una clip da 30 secondi richiede circa 30 secondi. */
+async function idbAddClip(rec){
+  const d = await db();
+  return new Promise((res, rej) => { const tx = d.transaction('clips','readwrite'); tx.objectStore('clips').add(rec); tx.oncomplete = res; tx.onerror = () => rej(tx.error); });
+}
+async function idbClips(){
+  const d = await db();
+  return new Promise((res, rej) => { const r = d.transaction('clips').objectStore('clips').getAll(); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); });
+}
+async function idbClearClips(){
+  const d = await db();
+  return new Promise(res => { const tx = d.transaction('clips','readwrite'); tx.objectStore('clips').clear(); tx.oncomplete = res; tx.onerror = res; });
+}
+
+const ICON = Object.fromEntries(EVENTS.map(e => [e.id, e.icon]));
+const cleanName = s => (s || '').replace(/[^A-Za-z0-9À-ÿ\- ]/g, '').trim().replace(/\s+/g, '-');
+function clipName(e, ext){
+  const parts = [String(e.n).padStart(2,'0'), e.min + 'min', cleanName(e.label)];
+  if (e.type && e.type.startsWith('gol')) parts.push(cleanName(e.team));
+  if (e.player) parts.push(cleanName(e.player));
+  return parts.filter(Boolean).join('_') + '.' + ext;
+}
+
+let clipVideo = null, clipUrl = null, actx = null, aDest = null, clipAbort = false, clipBusy = false;
+const ccv = $('ccv'), cctx = ccv.getContext('2d');
+
+function waitEvent(el, ev){ return new Promise(r => { const h = () => { el.removeEventListener(ev, h); r(); }; el.addEventListener(ev, h); }); }
+
+// va chiamata direttamente dal tocco sul pulsante (serve per avviare video e audio su iPhone)
+function makeClips(blob, events){
+  if (clipBusy) return;
+  const evs = (events || []).filter(e => e.t !== null && e.t !== undefined);
+  if (!evs.length) { alert('Nessun evento da tagliare (gli eventi segnati senza registrazione vengono saltati).'); return; }
+
+  if (!clipVideo) {
+    clipVideo = document.createElement('video');
+    clipVideo.playsInline = true; clipVideo.setAttribute('playsinline', ''); clipVideo.preload = 'auto';
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (AC) {
+      try {
+        actx = new AC();
+        const src = actx.createMediaElementSource(clipVideo);
+        aDest = actx.createMediaStreamDestination();
+        src.connect(aDest);          // l'audio va nella clip, non dall'altoparlante
+      } catch (e) { actx = null; aDest = null; }
+    }
+  }
+  const v = clipVideo;
+  if (clipUrl) URL.revokeObjectURL(clipUrl);
+  clipUrl = URL.createObjectURL(blob);
+  v.src = clipUrl;
+  actx?.resume();
+  v.play().then(() => v.pause()).catch(() => {});   // sblocca la riproduzione su iPhone
+  runClips(v, evs);
+}
+
+async function runClips(v, evs){
+  clipBusy = true; clipAbort = false;
+  $('clipper').classList.remove('hide'); $('cBar').style.width = '0';
+  $('cTitle').textContent = 'Preparo il video…'; $('cInfo').textContent = "Tieni l'app aperta e lo schermo acceso.";
+  wake();
+  try {
+    if (v.readyState < 1) await waitEvent(v, 'loadedmetadata');
+    const W = v.videoWidth || 1280, H = v.videoHeight || 720;
+    ccv.width = W; ccv.height = H;
+
+    let cap = null;
+    const draw = () => {
+      if (v.readyState >= 2) cctx.drawImage(v, 0, 0, W, H);
+      if (cap && cap.until > v.currentTime) drawCaption(cap.text, W, H);
+      if (clipBusy) requestAnimationFrame(draw);
+    };
+    requestAnimationFrame(draw);
+
+    const stream = ccv.captureStream(30);
+    aDest?.stream.getAudioTracks().forEach(t => stream.addTrack(t));
+    const mime = pickMime();
+    const ext = mime.includes('webm') ? 'webm' : 'mp4';
+    const pre = +cfg.pre || 20, post = +cfg.post || 10;
+    let done = 0;
+
+    for (let i = 0; i < evs.length && !clipAbort; i++) {
+      const e = evs[i];
+      const dur = v.duration && isFinite(v.duration) ? v.duration : Infinity;
+      if (e.t > dur + 1) continue;
+      const start = Math.max(0, e.t - pre), end = Math.min(dur, e.t + post);
+      const desc = `${ICON[e.type] || '🎬'} ${e.label}${e.type.startsWith('gol') ? ' ' + e.team : ''}${e.player ? ' – ' + e.player : ''}`;
+      $('cTitle').textContent = `Clip ${i + 1} di ${evs.length}`;
+      $('cInfo').textContent = `${desc} (${e.min}')`;
+      cap = {text: `${desc}  ${e.min}'`, until: start + 5};
+
+      v.pause();
+      v.currentTime = start; await waitEvent(v, 'seeked');
+
+      const chunks = [];
+      const rec = new MediaRecorder(stream, {mimeType: mime || undefined, videoBitsPerSecond: 4000000, audioBitsPerSecond: 128000});
+      rec.ondataavailable = ev => { if (ev.data && ev.data.size) chunks.push(ev.data); };
+      const stopped = waitEvent(rec, 'stop');
+      rec.start(1000);
+      await v.play();
+      await new Promise(res => {
+        const chk = () => {
+          const p = Math.min(1, (v.currentTime - start) / Math.max(0.1, end - start));
+          $('cBar').style.width = ((i + p) / evs.length * 100).toFixed(1) + '%';
+          if (clipAbort || v.ended || v.currentTime >= end) res(); else setTimeout(chk, 100);
+        };
+        chk();
+      });
+      v.pause(); rec.stop(); await stopped;
+      if (clipAbort) break;
+      const b = new Blob(chunks, {type: (rec.mimeType || mime || 'video/mp4').split(';')[0]});
+      await idbAddClip({name: clipName(e, ext), blob: b});
+      done++;
+    }
+    clipBusy = false;
+    $('clipper').classList.add('hide');
+    await refreshClipsCard();
+    if (done) showClips();
+    else if (!clipAbort) alert('Nessuna clip creata: controlla di aver scelto il video giusto.');
+  } catch (err) {
+    clipBusy = false; $('clipper').classList.add('hide');
+    alert('Errore durante la creazione delle clip: ' + err.message);
+  }
+}
+
+function drawCaption(text, W, H){
+  const s = H / 720, pad = 14*s, h = 40*s, x = 26*s, y = H - h - 26*s;
+  cctx.save();
+  cctx.font = `800 ${20*s}px ${FONT}`; cctx.textBaseline = 'middle';
+  const w = cctx.measureText(text).width + pad*2;
+  cctx.fillStyle = 'rgba(10,14,22,.85)'; rr2(cctx, x, y, w, h, 8*s); cctx.fill();
+  cctx.fillStyle = '#ffd54a'; cctx.fillRect(x, y, 5*s, h);
+  cctx.fillStyle = '#fff'; cctx.fillText(text, x + pad, y + h/2 + 1*s);
+  cctx.restore();
+}
+function rr2(c,x,y,w,h,r){ c.beginPath(); if (c.roundRect) c.roundRect(x,y,w,h,r); else c.rect(x,y,w,h); }
+
+$('cStop').onclick = () => { clipAbort = true; };
+$('makeClipsBtn').onclick = () => {
+  if (!outBlob) { alert('Video non disponibile.'); return; }
+  $('exp').classList.add('hide');
+  makeClips(outBlob, st.events);
+};
+
+// clip da file già salvati
+let pickedEvents = null;
+$('pickJson').onchange = async () => {
+  const f = $('pickJson').files[0]; pickedEvents = null; if (!f) return;
+  try {
+    const d = JSON.parse(await f.text());
+    pickedEvents = d.events || [];
+    $('pickInfo').textContent = `${d.match ? d.match.home + ' - ' + d.match.away + ' ' + d.match.score + ' · ' : ''}${pickedEvents.length} eventi`;
+  } catch (e) { $('pickInfo').textContent = 'File eventi non valido.'; }
+};
+$('makeFromFiles').onclick = () => {
+  const vf = $('pickVid').files[0];
+  if (!vf) { alert('Scegli prima il video della partita.'); return; }
+  if (!pickedEvents) { alert('Scegli il file degli eventi (.json).'); return; }
+  makeClips(vf, pickedEvents);
+};
+
+// elenco e salvataggio
+async function refreshClipsCard(){
+  const list = await idbClips().catch(() => []);
+  $('clipsCount').textContent = list.length;
+  $('clipsReady').classList.toggle('hide', !list.length);
+  return list;
+}
+let clipCache = [];
+async function showClips(){
+  const list = await refreshClipsCard();
+  clipCache = list;
+  const box = $('clipList'); box.innerHTML = '';
+  if (!list.length) box.innerHTML = '<p class="note">Nessuna clip.</p>';
+  list.forEach(c => {
+    const row = document.createElement('div'); row.className = 'clipRow';
+    row.innerHTML = `<span>${c.name}<br><small class="note">${(c.blob.size/1e6).toFixed(1)} MB</small></span>`;
+    const b = document.createElement('button'); b.textContent = 'Salva';
+    b.onclick = () => shareOrDownload(c.blob, c.name);
+    row.appendChild(b); box.appendChild(row);
+  });
+  $('clips').classList.remove('hide');
+}
+$('openClips').onclick = showClips;
+$('clipsClose').onclick = () => $('clips').classList.add('hide');
+$('saveAll').onclick = async () => {
+  const list = clipCache;   // già in memoria: la condivisione deve partire subito dal tocco
+  if (!list.length) return;
+  const files = list.map(c => new File([c.blob], c.name, {type: c.blob.type}));
+  if (navigator.canShare && navigator.canShare({files})) {
+    try { await navigator.share({files}); } catch (e) {}
+  } else {
+    for (const c of list) { await shareOrDownload(c.blob, c.name); await new Promise(r => setTimeout(r, 600)); }
+  }
+};
+$('delClips').onclick = async () => {
+  if (!confirm('Elimino le clip dall\'app. Le hai già salvate in Foto?')) return;
+  await idbClearClips(); $('clips').classList.add('hide'); refreshClipsCard();
+};
+refreshClipsCard();
 
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(()=>{});
 </script>
