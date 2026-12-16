@@ -1,0 +1,522 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Partita Cam">
+<meta name="theme-color" content="#0b0f17">
+<link rel="apple-touch-icon" href="icon.png">
+<link rel="manifest" href="manifest.json">
+<title>Partita Cam</title>
+<style>
+:root{--bg:#0b0f17;--card:#151b27;--line:#263042;--tx:#e9eef7;--mut:#8b97ab;--acc:#ffd54a;--red:#ff3b30}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--tx);font-family:-apple-system,system-ui,sans-serif}
+button{font:inherit;color:inherit;border:0;cursor:pointer}
+input,textarea,select{font:inherit;color:var(--tx);background:#0e131d;border:1px solid var(--line);border-radius:10px;padding:10px;width:100%}
+textarea{min-height:120px;resize:vertical}
+.hide{display:none!important}
+
+/* SETUP */
+#setup{max-width:560px;margin:0 auto;padding:calc(env(safe-area-inset-top) + 16px) 16px 40px}
+h1{font-size:26px;margin:6px 0 2px}
+.ver{color:var(--mut);font-size:13px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px;margin-top:14px}
+.card h2{font-size:15px;margin:0 0 10px;color:var(--mut);text-transform:uppercase;letter-spacing:.06em}
+.row{display:flex;gap:10px;align-items:center;margin-bottom:10px}
+.row input[type=color]{width:52px;height:44px;padding:2px;flex:0 0 52px}
+label.sm{font-size:13px;color:var(--mut);display:block;margin:8px 0 4px}
+.big{width:100%;padding:16px;border-radius:12px;background:var(--acc);color:#111;font-weight:800;font-size:18px;margin-top:16px}
+.ghost{width:100%;padding:13px;border-radius:12px;background:#1f2737;font-weight:700;margin-top:10px}
+.note{font-size:13px;color:var(--mut);line-height:1.45}
+
+/* REC */
+#rec{position:fixed;inset:0;background:#000;overflow:hidden}
+#cv{position:absolute;inset:0;width:100%;height:100%;object-fit:contain}
+#cam{position:absolute;width:2px;height:2px;opacity:0;pointer-events:none}
+.top{position:absolute;top:calc(env(safe-area-inset-top) + 8px);right:calc(env(safe-area-inset-right) + 10px);display:flex;gap:8px;align-items:center}
+.pill{background:rgba(0,0,0,.55);-webkit-backdrop-filter:blur(6px);backdrop-filter:blur(6px);border-radius:999px;padding:9px 14px;font-weight:700;font-size:15px}
+#recBtn{display:flex;align-items:center;gap:8px}
+#recBtn .dot{width:14px;height:14px;border-radius:50%;background:var(--red)}
+#recBtn.on .dot{animation:bl 1s infinite}
+#recBtn.paused .dot{background:var(--acc);animation:none}
+@keyframes bl{50%{opacity:.25}}
+.side{position:absolute;left:calc(env(safe-area-inset-left) + 10px);bottom:calc(env(safe-area-inset-bottom) + 96px);display:flex;flex-direction:column;gap:8px}
+.bar{position:absolute;left:0;right:0;bottom:0;padding:10px calc(env(safe-area-inset-right) + 10px) calc(env(safe-area-inset-bottom) + 10px) calc(env(safe-area-inset-left) + 10px);display:flex;gap:8px;overflow-x:auto;background:linear-gradient(transparent,rgba(0,0,0,.65))}
+.ev{flex:0 0 auto;min-width:78px;background:rgba(20,26,38,.82);border:1px solid rgba(255,255,255,.14);border-radius:14px;padding:8px 10px;display:flex;flex-direction:column;align-items:center;gap:2px;font-size:12px;font-weight:700}
+.ev b{font-size:24px;line-height:1.1}
+.ev:active{transform:scale(.94);background:rgba(255,213,74,.3)}
+#zoomWrap{position:absolute;right:calc(env(safe-area-inset-right) + 14px);top:50%;transform:translateY(-50%);display:flex;flex-direction:column;align-items:center;gap:6px}
+#zoom{writing-mode:vertical-lr;direction:rtl;width:34px;height:160px;padding:0;background:none;border:0}
+#rotate{position:absolute;top:calc(env(safe-area-inset-top) + 60px);left:50%;transform:translateX(-50%);background:rgba(0,0,0,.7);padding:8px 14px;border-radius:10px;font-size:14px;display:none}
+@media (orientation:portrait){#rotate{display:block}}
+#toast{position:absolute;left:50%;top:40%;transform:translate(-50%,-50%);background:rgba(0,0,0,.8);padding:12px 18px;border-radius:12px;font-weight:700;opacity:0;transition:opacity .25s;pointer-events:none;text-align:center}
+#toast.show{opacity:1}
+
+/* SHEETS */
+.sheet{position:fixed;inset:0;background:rgba(0,0,0,.6);display:flex;align-items:flex-end;justify-content:center;z-index:10}
+.sheet>div{background:var(--card);width:100%;max-width:640px;max-height:88vh;overflow:auto;border-radius:18px 18px 0 0;padding:16px 16px calc(env(safe-area-inset-bottom) + 16px)}
+.sheet h3{margin:0 0 12px;font-size:18px}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(110px,1fr));gap:8px}
+.grid button{background:#1f2737;border-radius:10px;padding:12px 6px;font-weight:700}
+.grid button.alt{background:#2b2333}
+.sc{display:flex;align-items:center;gap:10px;justify-content:space-between;margin:8px 0}
+.sc button{background:#1f2737;border-radius:10px;width:48px;height:44px;font-size:22px;font-weight:800}
+.evlist{font-size:14px;line-height:1.6;margin-top:10px;color:var(--mut)}
+</style>
+</head>
+<body>
+
+<!-- ============ SETUP ============ -->
+<section id="setup">
+  <h1>⚽ Partita Cam</h1>
+  <div class="ver">versione <span class="vnum"></span></div>
+
+  <div id="recoverBox" class="card hide">
+    <h2>Registrazione non salvata</h2>
+    <p class="note">C'è una registrazione rimasta sul telefono (<span id="recoverInfo"></span>).</p>
+    <button class="big" id="recoverBtn">Recupera e salva</button>
+    <button class="ghost" id="discardBtn">Elimina</button>
+  </div>
+
+  <div class="card">
+    <h2>Squadre</h2>
+    <div class="row"><input id="home" placeholder="Casa"><input type="color" id="homeColor"></div>
+    <div class="row"><input id="away" placeholder="Ospiti"><input type="color" id="awayColor"></div>
+  </div>
+
+  <div class="card">
+    <h2>Rosa</h2>
+    <label class="sm">La tua squadra — un giocatore per riga, es. "10 Rossi"</label>
+    <textarea id="rosterH" placeholder="1 Bianchi&#10;7 Verdi&#10;10 Rossi"></textarea>
+    <label class="sm">Avversari (facoltativo)</label>
+    <textarea id="rosterA" style="min-height:70px"></textarea>
+  </div>
+
+  <div class="card">
+    <h2>Partita</h2>
+    <div class="row">
+      <div style="flex:1"><label class="sm">Minuti per tempo</label><input id="half" type="number" min="5" max="60"></div>
+      <div style="flex:1"><label class="sm">Qualità video</label>
+        <select id="q"><option value="720">720p (consigliata)</option><option value="1080">1080p</option></select></div>
+    </div>
+    <p class="note">Una partita intera a 720p occupa circa 2–3 GB. Tieni il telefono in orizzontale, su un supporto, collegato a un powerbank: lo schermo deve restare acceso e l'app aperta per tutta la registrazione.</p>
+  </div>
+
+  <button class="big" id="openCam">Apri la fotocamera</button>
+</section>
+
+<!-- ============ REC ============ -->
+<section id="rec" class="hide">
+  <video id="cam" playsinline muted autoplay></video>
+  <canvas id="cv"></canvas>
+  <div id="rotate">↻ Gira il telefono in orizzontale</div>
+
+  <div class="top">
+    <button class="pill" id="menuBtn">⚙︎</button>
+    <button class="pill" id="clockBtn">▶ Crono</button>
+    <button class="pill" id="recBtn"><span class="dot"></span><span id="recTxt">REC</span></button>
+  </div>
+
+  <div class="side">
+    <button class="pill" id="undoBtn">↶ Annulla</button>
+  </div>
+
+  <div id="zoomWrap" class="hide"><span class="pill" id="zoomTxt">1×</span><input type="range" id="zoom"></div>
+
+  <div class="bar" id="bar"></div>
+  <div id="toast"></div>
+</section>
+
+<!-- picker -->
+<div class="sheet hide" id="picker"><div>
+  <h3 id="pickTitle"></h3>
+  <div class="grid" id="pickGrid"></div>
+  <label class="sm">Oppure scrivi un nome</label>
+  <div class="row"><input id="pickName" placeholder="Nome"><button class="pill" id="pickOk" style="background:var(--acc);color:#111">OK</button></div>
+  <button class="ghost" id="pickCancel">Annulla</button>
+</div></div>
+
+<!-- menu -->
+<div class="sheet hide" id="menu"><div>
+  <h3>Partita</h3>
+  <div class="sc"><span id="mH"></span><span><button data-s="H-">−</button> <button data-s="H+">+</button></span></div>
+  <div class="sc"><span id="mA"></span><span><button data-s="A-">−</button> <button data-s="A+">+</button></span></div>
+  <div class="sc"><span>Tempo: <b id="mHalf"></b></span><span><button id="halfBtn" style="width:auto;padding:0 14px;font-size:16px">Passa al 2° tempo</button></span></div>
+  <button class="ghost" id="clockReset">Azzera cronometro del tempo</button>
+  <button class="ghost" id="stopBtn" style="background:#4a1d1d">■ Fine registrazione e salva</button>
+  <button class="ghost" id="exitBtn">Torna alle impostazioni</button>
+  <button class="ghost" id="menuClose">Chiudi</button>
+</div></div>
+
+<!-- export -->
+<div class="sheet hide" id="exp"><div>
+  <h3>Registrazione pronta</h3>
+  <p class="note" id="expInfo"></p>
+  <button class="big" id="saveVid">Salva video</button>
+  <button class="ghost" id="saveJson">Salva eventi (per tagliare le clip)</button>
+  <div class="evlist" id="expList"></div>
+  <button class="ghost" id="freeBtn" style="background:#4a1d1d">Ho salvato tutto: libera spazio</button>
+  <button class="ghost" id="expClose">Chiudi</button>
+</div></div>
+
+<script>
+const VERSION = '1.0';
+document.querySelectorAll('.vnum').forEach(e => e.textContent = VERSION);
+const $ = id => document.getElementById(id);
+
+/* ---------- stato ---------- */
+const DEF = {home:'Casa', away:'Ospiti', homeColor:'#1e6fd9', awayColor:'#d93a1e', rosterH:'', rosterA:'', half:30, q:'720'};
+const load = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) || d; } catch(e) { return d; } };
+const save = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch(e) {} };
+let cfg = Object.assign({}, DEF, load('pc_cfg', {}));
+let st = newState();
+function newState(){ return {sH:0, sA:0, half:1, clockRun:false, clockBase:0, clockStart:0, events:[]}; }
+const saveSt = () => save('pc_state', st);
+
+const EVENTS = [
+  {id:'golH', icon:'⚽', label:'Gol', team:'H', goal:true, banner:'GOL'},
+  {id:'golA', icon:'⚽', label:'Gol', team:'A', goal:true, banner:'GOL'},
+  {id:'parata', icon:'🧤', label:'Parata', team:'H'},
+  {id:'giocata', icon:'✨', label:'Bella giocata', team:'H'},
+  {id:'occasione', icon:'🎯', label:'Occasione', team:'H'},
+  {id:'giallo', icon:'🟨', label:'Ammonizione', team:'H', banner:'AMMONIZIONE'},
+  {id:'rosso', icon:'🟥', label:'Espulsione', team:'H', banner:'ESPULSIONE'},
+  {id:'clip', icon:'🎬', label:'Clip', team:null, noPick:true},
+];
+
+/* ---------- setup ---------- */
+const fields = ['home','away','homeColor','awayColor','rosterH','rosterA','half','q'];
+fields.forEach(f => { $(f).value = cfg[f]; $(f).addEventListener('input', () => { cfg[f] = $(f).value; save('pc_cfg', cfg); }); });
+const roster = txt => (txt||'').split('\n').map(s => s.trim()).filter(Boolean);
+const teamName = t => (t === 'A' ? cfg.away : cfg.home) || (t === 'A' ? 'Ospiti' : 'Casa');
+const teamColor = t => t === 'A' ? cfg.awayColor : cfg.homeColor;
+
+/* ---------- fotocamera ---------- */
+const video = $('cam'), cv = $('cv'), ctx = cv.getContext('2d');
+let camStream = null;
+
+$('openCam').onclick = async () => {
+  const H = cfg.q === '1080' ? 1080 : 720, W = H * 16 / 9;
+  try {
+    camStream = await navigator.mediaDevices.getUserMedia({
+      video:{facingMode:{ideal:'environment'}, width:{ideal:W}, height:{ideal:H}, frameRate:{ideal:30}},
+      audio:{echoCancellation:false, noiseSuppression:false}
+    });
+  } catch(e) {
+    alert('Non riesco ad aprire la fotocamera: ' + e.message + '\n\nL\'app deve essere aperta da un indirizzo https e devi consentire fotocamera e microfono.');
+    return;
+  }
+  video.srcObject = camStream; await video.play().catch(()=>{});
+  cv.width = W; cv.height = H;
+  const saved = load('pc_state', null);
+  if (saved && saved.events && (saved.events.length || saved.sH || saved.sA) && !recording &&
+      confirm('Vuoi continuare la partita precedente (punteggio ed eventi)?\nAnnulla = nuova partita.')) st = saved;
+  else { st = newState(); saveSt(); }
+  setupZoom();
+  buildBar();
+  $('setup').classList.add('hide'); $('rec').classList.remove('hide');
+  wake();
+  requestAnimationFrame(draw);
+};
+
+function setupZoom(){
+  const tr = camStream.getVideoTracks()[0];
+  const cap = tr.getCapabilities ? tr.getCapabilities() : {};
+  if (!cap.zoom) return;
+  const z = $('zoom'); z.min = cap.zoom.min; z.max = Math.min(cap.zoom.max, 10); z.step = 0.1; z.value = cap.zoom.min;
+  $('zoomWrap').classList.remove('hide');
+  z.oninput = () => { tr.applyConstraints({advanced:[{zoom:+z.value}]}).catch(()=>{}); $('zoomTxt').textContent = (+z.value).toFixed(1) + '×'; };
+}
+
+let wakeLock = null;
+async function wake(){ try { wakeLock = await navigator.wakeLock?.request('screen'); } catch(e) {} }
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible') wake();
+  else if (recording) toast('⚠️ Tieni l\'app aperta!');
+});
+
+/* ---------- cronometro ---------- */
+const now = () => Date.now();
+const matchSec = () => st.clockBase + (st.clockRun ? (now() - st.clockStart) / 1000 : 0);
+const fmt = s => { s = Math.max(0, Math.floor(s)); return String(Math.floor(s/60)).padStart(2,'0') + ':' + String(s%60).padStart(2,'0'); };
+const minute = () => Math.floor(matchSec() / 60) + 1;
+function setClockBtn(){ $('clockBtn').textContent = (st.clockRun ? '⏸ ' : '▶ ') + fmt(matchSec()); }
+$('clockBtn').onclick = () => {
+  if (st.clockRun) { st.clockBase = matchSec(); st.clockRun = false; }
+  else { st.clockStart = now(); st.clockRun = true; }
+  saveSt(); setClockBtn();
+};
+
+/* ---------- disegno ---------- */
+let banner = null;
+const FONT = '-apple-system,system-ui,Helvetica,sans-serif';
+const short = n => (n || '').toUpperCase().slice(0, 14);
+function rr(x,y,w,h,r){ ctx.beginPath(); if (ctx.roundRect) ctx.roundRect(x,y,w,h,r); else ctx.rect(x,y,w,h); }
+
+function draw(){
+  const W = cv.width, H = cv.height;
+  ctx.fillStyle = '#000'; ctx.fillRect(0,0,W,H);
+  if (video.readyState >= 2 && video.videoWidth) {
+    const vw = video.videoWidth, vh = video.videoHeight, k = Math.max(W/vw, H/vh);
+    ctx.drawImage(video, (W - vw*k)/2, (H - vh*k)/2, vw*k, vh*k);
+  }
+  drawBug(); drawBanner();
+  if (!$('rec').classList.contains('hide')) { setClockBtn(); updRec(); requestAnimationFrame(draw); }
+}
+
+function drawBug(){
+  const s = cv.height / 720, x = 26*s, y = 22*s, h = 46*s, pad = 14*s, strip = 8*s;
+  const hn = short(cfg.home), an = short(cfg.away), sc = st.sH + ' - ' + st.sA, ck = st.half + 'T  ' + fmt(matchSec());
+  ctx.textBaseline = 'middle';
+  ctx.font = `800 ${21*s}px ${FONT}`; const wH = ctx.measureText(hn).width + pad*2, wA = ctx.measureText(an).width + pad*2;
+  ctx.font = `900 ${25*s}px ${FONT}`; const wS = ctx.measureText(sc).width + pad*2;
+  ctx.font = `700 ${19*s}px ${FONT}`; const wC = ctx.measureText(ck).width + pad*2;
+  const tot = strip + wH + wS + wA + strip + wC;
+  ctx.save();
+  ctx.shadowColor = 'rgba(0,0,0,.45)'; ctx.shadowBlur = 12*s; ctx.fillStyle = 'rgba(10,14,22,.9)'; rr(x,y,tot,h,9*s); ctx.fill();
+  ctx.shadowBlur = 0; rr(x,y,tot,h,9*s); ctx.clip();
+  let cx = x;
+  ctx.fillStyle = cfg.homeColor; ctx.fillRect(cx,y,strip,h); cx += strip;
+  ctx.fillStyle = '#fff'; ctx.font = `800 ${21*s}px ${FONT}`; ctx.textAlign = 'center'; ctx.fillText(hn, cx + wH/2, y + h/2 + 1*s); cx += wH;
+  ctx.fillStyle = '#f4f6fa'; ctx.fillRect(cx,y,wS,h);
+  ctx.fillStyle = '#0b0f17'; ctx.font = `900 ${25*s}px ${FONT}`; ctx.fillText(sc, cx + wS/2, y + h/2 + 1*s); cx += wS;
+  ctx.fillStyle = '#fff'; ctx.font = `800 ${21*s}px ${FONT}`; ctx.fillText(an, cx + wA/2, y + h/2 + 1*s); cx += wA;
+  ctx.fillStyle = cfg.awayColor; ctx.fillRect(cx,y,strip,h); cx += strip;
+  ctx.fillStyle = 'rgba(255,255,255,.1)'; ctx.fillRect(cx,y,wC,h);
+  ctx.fillStyle = '#ffd54a'; ctx.font = `700 ${19*s}px ${FONT}`; ctx.fillText(ck, cx + wC/2, y + h/2 + 1*s);
+  ctx.restore(); ctx.textAlign = 'left';
+}
+
+function drawBanner(){
+  if (!banner) return;
+  const left = banner.until - now();
+  if (left <= 0) { banner = null; return; }
+  const s = cv.height / 720, x = 26*s, y = 76*s, h = 42*s, pad = 14*s;
+  const age = 7000 - left, a = Math.min(1, age/300, left/400);
+  ctx.save(); ctx.globalAlpha = a;
+  ctx.font = `900 ${19*s}px ${FONT}`; const wT = ctx.measureText(banner.tag).width + pad*2;
+  ctx.font = `800 ${20*s}px ${FONT}`; const wX = ctx.measureText(banner.text).width + pad*2;
+  ctx.translate((1 - Math.min(1, age/300)) * -30*s, 0);
+  ctx.shadowColor = 'rgba(0,0,0,.45)'; ctx.shadowBlur = 12*s;
+  ctx.fillStyle = 'rgba(10,14,22,.9)'; rr(x,y,wT+wX,h,8*s); ctx.fill(); ctx.shadowBlur = 0;
+  rr(x,y,wT+wX,h,8*s); ctx.clip();
+  ctx.fillStyle = banner.color; ctx.fillRect(x,y,wT,h);
+  ctx.textBaseline = 'middle'; ctx.fillStyle = '#fff';
+  ctx.font = `900 ${19*s}px ${FONT}`; ctx.fillText(banner.tag, x + pad, y + h/2 + 1*s);
+  ctx.font = `800 ${20*s}px ${FONT}`; ctx.fillText(banner.text, x + wT + pad, y + h/2 + 1*s);
+  ctx.restore();
+}
+
+/* ---------- eventi ---------- */
+function buildBar(){
+  const bar = $('bar'); bar.innerHTML = '';
+  EVENTS.forEach(ev => {
+    const b = document.createElement('button'); b.className = 'ev';
+    b.innerHTML = `<b>${ev.icon}</b>${ev.goal ? 'Gol ' + short(teamName(ev.team)).slice(0, 10) : ev.label}`;
+    if (ev.goal) b.style.borderColor = teamColor(ev.team);
+    b.onclick = () => ev.noPick ? addEvent(ev, '', ev.team) : openPicker(ev);
+    bar.appendChild(b);
+  });
+}
+
+let pickEv = null, pickMin = 0, pickT = null;
+function openPicker(ev){
+  pickEv = ev; pickMin = minute(); pickT = recSec();   // il momento è quello del tocco, non della scelta del nome
+  $('pickTitle').textContent = `${ev.icon} ${ev.label}${ev.goal ? ' ' + teamName(ev.team) : ''} – ${pickMin}'`;
+  const g = $('pickGrid'); g.innerHTML = '';
+  const add = (txt, team, cls, val) => { const b = document.createElement('button'); b.textContent = txt; if (cls) b.className = cls;
+    b.onclick = () => { closePicker(); addEvent(ev, val === undefined ? txt : val, team); }; g.appendChild(b); };
+  const t = ev.team;
+  roster(t === 'A' ? cfg.rosterA : cfg.rosterH).forEach(p => add(p, t));
+  if (!ev.goal) roster(cfg.rosterA).forEach(p => add(p, 'A', 'alt'));
+  if (!ev.goal && !roster(cfg.rosterA).length) add('Avversario', 'A', 'alt', '');
+  add('Nessun nome', t, 'alt', '');
+  $('pickName').value = '';
+  $('picker').classList.remove('hide');
+}
+function closePicker(){ $('picker').classList.add('hide'); }
+$('pickCancel').onclick = () => { pickEv = null; closePicker(); };
+$('pickOk').onclick = () => { const n = $('pickName').value.trim(); closePicker(); addEvent(pickEv, n, pickEv.team); };
+
+function addEvent(ev, player, team){
+  const fromPicker = pickEv === ev;
+  const min = fromPicker ? pickMin : minute(), t = fromPicker ? pickT : recSec();
+  pickEv = null;
+  if (ev.goal) { if (team === 'A') st.sA++; else st.sH++; }
+  const e = {n: st.events.length + 1, type: ev.id, label: ev.label, team: team ? teamName(team) : '', player,
+             min, half: st.half, t: t === null ? null : Math.round(t*10)/10, score: st.sH + '-' + st.sA};
+  st.events.push(e); saveSt();
+  if (ev.banner) {
+    banner = {tag: ev.icon + ' ' + ev.banner, text: (player ? player.toUpperCase() : short(teamName(team))) + '   ' + min + "'",
+              color: ev.id === 'giallo' ? '#c9a400' : ev.id === 'rosso' ? '#c62828' : teamColor(team), until: now() + 7000};
+  }
+  toast(`${ev.icon} ${ev.label}${player ? ' – ' + player : ''} (${min}')` + (t === null ? '<br><small>non stai registrando</small>' : ''));
+}
+
+$('undoBtn').onclick = () => {
+  const e = st.events.pop(); if (!e) return;
+  if (e.type === 'golH') st.sH = Math.max(0, st.sH - 1);
+  if (e.type === 'golA') st.sA = Math.max(0, st.sA - 1);
+  banner = null; saveSt(); toast('Annullato: ' + e.label + (e.player ? ' – ' + e.player : ''));
+};
+
+let toastTm;
+function toast(html){ const t = $('toast'); t.innerHTML = html; t.classList.add('show'); clearTimeout(toastTm); toastTm = setTimeout(() => t.classList.remove('show'), 1800); }
+
+/* ---------- menu ---------- */
+function fillMenu(){
+  $('mH').textContent = teamName('H') + ': ' + st.sH; $('mA').textContent = teamName('A') + ': ' + st.sA;
+  $('mHalf').textContent = st.half + '°'; $('halfBtn').textContent = st.half === 1 ? 'Passa al 2° tempo' : 'Torna al 1° tempo';
+}
+$('menuBtn').onclick = () => { fillMenu(); $('menu').classList.remove('hide'); };
+$('menuClose').onclick = () => $('menu').classList.add('hide');
+document.querySelectorAll('[data-s]').forEach(b => b.onclick = () => {
+  const k = b.dataset.s; if (k === 'H+') st.sH++; if (k === 'H-') st.sH = Math.max(0, st.sH-1);
+  if (k === 'A+') st.sA++; if (k === 'A-') st.sA = Math.max(0, st.sA-1); saveSt(); fillMenu();
+});
+$('halfBtn').onclick = () => {
+  st.half = st.half === 1 ? 2 : 1; st.clockRun = false; st.clockBase = st.half === 2 ? (+cfg.half || 30) * 60 : 0;
+  saveSt(); fillMenu();
+};
+$('clockReset').onclick = () => { st.clockRun = false; st.clockBase = st.half === 2 ? (+cfg.half || 30) * 60 : 0; saveSt(); };
+$('exitBtn').onclick = () => {
+  if (recording) { alert('Prima ferma la registrazione.'); return; }
+  $('menu').classList.add('hide'); $('rec').classList.add('hide'); $('setup').classList.remove('hide');
+  camStream?.getTracks().forEach(t => t.stop()); wakeLock?.release?.();
+};
+
+/* ---------- archivio su disco (IndexedDB): il video viene scritto a pezzi mentre registri ---------- */
+let dbP = null;
+function db(){
+  return dbP ||= new Promise((res, rej) => {
+    const r = indexedDB.open('partitacam', 1);
+    r.onupgradeneeded = () => r.result.createObjectStore('chunks', {keyPath: ['sid','seq']});
+    r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error);
+  });
+}
+async function idbPut(sid, seq, blob){
+  const d = await db();
+  return new Promise((res, rej) => { const tx = d.transaction('chunks','readwrite'); tx.objectStore('chunks').put({sid, seq, blob}); tx.oncomplete = res; tx.onerror = () => rej(tx.error); });
+}
+async function idbChunks(sid){
+  const d = await db();
+  return new Promise((res, rej) => { const r = d.transaction('chunks').objectStore('chunks').getAll(IDBKeyRange.bound([sid, 0], [sid, Infinity])); r.onsuccess = () => res(r.result.map(x => x.blob)); r.onerror = () => rej(r.error); });
+}
+async function idbClear(){
+  const d = await db();
+  return new Promise(res => { const tx = d.transaction('chunks','readwrite'); tx.objectStore('chunks').clear(); tx.oncomplete = res; tx.onerror = res; });
+}
+
+/* ---------- registrazione ---------- */
+let rec = null, recording = false, paused = false, recAcc = 0, recStart = 0, session = null, seq = 0, pending = [];
+const recSec = () => recording ? (recAcc + (paused ? 0 : (now() - recStart))) / 1000 : null;
+
+function pickMime(){
+  for (const m of ['video/mp4;codecs=avc1.640028,mp4a.40.2', 'video/mp4;codecs=avc1', 'video/mp4', 'video/webm;codecs=vp9,opus', 'video/webm'])
+    if (window.MediaRecorder && MediaRecorder.isTypeSupported(m)) return m;
+  return '';
+}
+function fileBase(){
+  const d = new Date(), p = n => String(n).padStart(2,'0');
+  const clean = s => (s||'').replace(/[^A-Za-z0-9À-ÿ ]/g,'').trim().replace(/\s+/g,'-');
+  return `${d.getFullYear()}-${p(d.getMonth()+1)}-${p(d.getDate())}_${clean(cfg.home)}-${clean(cfg.away)}`;
+}
+
+$('recBtn').onclick = () => {
+  if (!recording) startRec();
+  else if (!paused) { rec.pause(); recAcc += now() - recStart; paused = true; toast('⏸ Registrazione in pausa'); }
+  else { rec.resume(); recStart = now(); paused = false; toast('⏺ Registrazione ripresa'); }
+};
+
+async function startRec(){
+  if (!window.MediaRecorder) { alert('Questo browser non supporta la registrazione video.'); return; }
+  if (localStorage.getItem('pc_session') && !confirm('C\'è ancora una registrazione precedente non eliminata. Iniziando ne perdi la copia sul telefono. Continuare?')) return;
+  await idbClear();
+  const mime = pickMime();
+  const out = cv.captureStream(30);
+  camStream.getAudioTracks().forEach(t => out.addTrack(t));
+  rec = new MediaRecorder(out, {mimeType: mime || undefined, videoBitsPerSecond: cfg.q === '1080' ? 6000000 : 3500000, audioBitsPerSecond: 128000});
+  session = {sid: Date.now(), mime: rec.mimeType || mime || 'video/mp4', base: fileBase()};
+  save('pc_session', session);
+  seq = 0; pending = [];
+  rec.ondataavailable = e => { if (e.data && e.data.size) pending.push(idbPut(session.sid, seq++, e.data).catch(err => toast('⚠️ Errore salvataggio: ' + err.message))); };
+  rec.onstop = finishRec;
+  rec.start(4000);
+  recording = true; paused = false; recAcc = 0; recStart = now();
+  wake(); toast('⏺ Registrazione avviata');
+}
+
+function updRec(){
+  const b = $('recBtn');
+  b.classList.toggle('on', recording && !paused); b.classList.toggle('paused', recording && paused);
+  $('recTxt').textContent = recording ? (paused ? 'PAUSA ' : '') + fmt(recSec()) : 'REC';
+}
+
+$('stopBtn').onclick = () => {
+  $('menu').classList.add('hide');
+  if (!recording) { alert('Non stai registrando.'); return; }
+  if (!confirm('Fermare la registrazione?')) return;
+  if (paused) rec.resume();
+  rec.stop();
+};
+
+let outBlob = null;
+async function finishRec(){
+  recording = false; paused = false;
+  toast('Preparo il video…');
+  await new Promise(r => setTimeout(r, 300));
+  await Promise.all(pending);
+  await openExport(session);
+}
+
+async function openExport(sess){
+  const chunks = await idbChunks(sess.sid);
+  if (!chunks.length) { alert('Nessun video trovato.'); return; }
+  outBlob = new Blob(chunks, {type: sess.mime.split(';')[0]});
+  const ext = sess.mime.includes('webm') ? 'webm' : 'mp4';
+  sess.file = sess.base + '.' + ext;
+  session = sess;
+  $('expInfo').textContent = `${sess.file} · ${(outBlob.size/1e9).toFixed(2)} GB · ${st.events.length} eventi · risultato ${st.sH}-${st.sA}`;
+  $('expList').innerHTML = st.events.map(e => `${e.min}' ${e.label}${e.type.startsWith('gol') ? ' ' + e.team : ''}${e.player ? ' – ' + e.player : ''}${e.t === null ? ' <i>(fuori registrazione)</i>' : ''}`).join('<br>');
+  $('exp').classList.remove('hide');
+}
+
+async function shareOrDownload(blob, name){
+  const file = new File([blob], name, {type: blob.type});
+  if (navigator.canShare && navigator.canShare({files:[file]})) {
+    try { await navigator.share({files:[file], title:name}); return; } catch(e) { if (e.name === 'AbortError') return; }
+  }
+  const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name;
+  document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 60000);
+}
+$('saveVid').onclick = () => shareOrDownload(outBlob, session.file);
+$('saveJson').onclick = () => {
+  const data = {app:'Partita Cam', version:VERSION, video:session.file,
+    match:{home:cfg.home, away:cfg.away, score:st.sH + '-' + st.sA, date:new Date(session.sid).toISOString()}, events:st.events};
+  shareOrDownload(new Blob([JSON.stringify(data, null, 2)], {type:'application/json'}), session.base + '.json');
+};
+$('freeBtn').onclick = async () => {
+  if (!confirm('Elimino la copia temporanea dal telefono. Hai già salvato video ed eventi?')) return;
+  await idbClear(); localStorage.removeItem('pc_session'); outBlob = null; $('exp').classList.add('hide'); toast('Spazio liberato');
+};
+$('expClose').onclick = () => $('exp').classList.add('hide');
+
+/* ---------- recupero dopo chiusura imprevista ---------- */
+(async () => {
+  const s = load('pc_session', null); if (!s) return;
+  const ch = await idbChunks(s.sid).catch(() => []);
+  if (!ch.length) { localStorage.removeItem('pc_session'); return; }
+  $('recoverInfo').textContent = s.base + ', ' + (ch.reduce((a,b) => a + b.size, 0)/1e9).toFixed(2) + ' GB';
+  $('recoverBox').classList.remove('hide');
+  $('recoverBtn').onclick = async () => { st = load('pc_state', newState()); await openExport(s); };
+  $('discardBtn').onclick = async () => { if (!confirm('Eliminare definitivamente?')) return; await idbClear(); localStorage.removeItem('pc_session'); $('recoverBox').classList.add('hide'); };
+})();
+
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(()=>{});
+</script>
+</body>
+</html>
