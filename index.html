@@ -43,6 +43,9 @@ label.sm{font-size:13px;color:var(--mut);display:block;margin:8px 0 4px}
 #recBtn .dot{width:14px;height:14px;border-radius:50%;background:var(--red)}
 #recBtn.on .dot{animation:bl 1s infinite}
 #recBtn.paused .dot{background:var(--acc);animation:none}
+#liveBtn{letter-spacing:.03em;min-width:72px}
+#liveBtn.live{background:rgba(229,57,53,.95);color:#fff}
+#liveBtn.wait{background:rgba(255,152,0,.95);color:#111}
 @keyframes bl{50%{opacity:.25}}
 .side{position:absolute;left:calc(env(safe-area-inset-left) + 10px);bottom:calc(env(safe-area-inset-bottom) + 96px);display:flex;flex-direction:column;gap:8px}
 .bar{position:absolute;left:0;right:0;bottom:0;padding:10px calc(env(safe-area-inset-right) + 10px) calc(env(safe-area-inset-bottom) + 10px) calc(env(safe-area-inset-left) + 10px);display:flex;gap:8px;overflow-x:auto;background:linear-gradient(transparent,rgba(0,0,0,.65))}
@@ -120,6 +123,17 @@ input[type=file]{padding:8px;font-size:14px}
     <p class="note">Una partita intera a 720p occupa circa 2–3 GB. Tieni il telefono in orizzontale, su un supporto, collegato a un powerbank: lo schermo deve restare acceso e l'app aperta per tutta la registrazione.</p>
   </div>
 
+  <div class="card">
+    <h2>📡 Diretta YouTube</h2>
+    <p class="note">Serve il programma ponte acceso sul PC (AVVIA_DIRETTA.bat): ti dà l'indirizzo da incollare qui.</p>
+    <label class="sm">Server</label>
+    <input id="liveUrl" placeholder="https://....trycloudflare.com" autocapitalize="off" autocorrect="off" spellcheck="false" inputmode="url">
+    <label class="sm">Password della diretta (la stessa scelta nel ponte)</label>
+    <input id="livePw" type="password" autocapitalize="off">
+    <button class="ghost" id="liveTest">Prova collegamento</button>
+    <p class="note" id="liveTestInfo"></p>
+  </div>
+
   <button class="big" id="openCam">Apri la fotocamera</button>
 
   <div id="archCard" class="card hide">
@@ -146,6 +160,7 @@ input[type=file]{padding:8px;font-size:14px}
   <div id="rotate">↻ Gira il telefono in orizzontale</div>
 
   <div class="top">
+    <button class="pill" id="liveBtn">LIVE</button>
     <button class="pill" id="menuBtn">⚙︎</button>
     <button class="pill" id="clockBtn">▶ Crono</button>
     <button class="pill" id="recBtn"><span class="dot"></span><span id="recTxt">REC</span></button>
@@ -178,6 +193,16 @@ input[type=file]{padding:8px;font-size:14px}
   <p class="note" id="askSub"></p>
   <button class="big" id="askYes">Sì</button>
   <button class="ghost" id="askNo">Annulla</button>
+</div></div>
+
+<!-- dove salvare (Android) -->
+<div class="sheet hide" id="saveTo" style="z-index:26;align-items:center"><div style="border-radius:18px;max-width:460px">
+  <h3>Dove vuoi salvare?</h3>
+  <p class="note" id="saveToInfo"></p>
+  <button class="big" id="saveMem">📁 Salva nel tablet</button>
+  <p class="note">Cartella <b>Download</b> della memoria: il video si vede anche nella <b>Galleria</b> (album Download).</p>
+  <button class="ghost" id="saveShare">📤 Invia a un'altra app<br><small>Google Foto, Drive, WhatsApp…</small></button>
+  <button class="ghost" id="saveCancel">Annulla</button>
 </div></div>
 
 <!-- menu -->
@@ -216,12 +241,12 @@ input[type=file]{padding:8px;font-size:14px}
 <canvas id="ccv"></canvas>
 
 <script>
-const VERSION = '1.7';
+const VERSION = '1.9';
 document.querySelectorAll('.vnum').forEach(e => e.textContent = VERSION);
 const $ = id => document.getElementById(id);
 
 /* ---------- stato ---------- */
-const DEF = {home:'Casa', away:'Ospiti', homeColor:'#1e6fd9', awayColor:'#d93a1e', rosterH:'', rosterA:'', half:30, q:'720', pre:20, post:10};
+const DEF = {home:'Casa', away:'Ospiti', homeColor:'#1e6fd9', awayColor:'#d93a1e', rosterH:'', rosterA:'', half:30, q:'720', pre:20, post:10, liveUrl:'', livePw:''};
 const load = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) || d; } catch(e) { return d; } };
 const save = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch(e) {} };
 let cfg = Object.assign({}, DEF, load('pc_cfg', {}));
@@ -241,7 +266,7 @@ const EVENTS = [
 ];
 
 /* ---------- setup ---------- */
-const fields = ['home','away','homeColor','awayColor','rosterH','rosterA','half','q','pre','post'];
+const fields = ['home','away','homeColor','awayColor','rosterH','rosterA','half','q','pre','post','liveUrl','livePw'];
 fields.forEach(f => { $(f).value = cfg[f]; $(f).addEventListener('input', () => { cfg[f] = $(f).value; save('pc_cfg', cfg); }); });
 const roster = txt => (txt||'').split('\n').map(s => s.trim()).filter(Boolean);
 const teamName = t => (t === 'A' ? cfg.away : cfg.home) || (t === 'A' ? 'Ospiti' : 'Casa');
@@ -552,6 +577,7 @@ function endMatch(){
     prepClipEngine();                       // va fatto subito, dentro il tocco
     st.clockBase = matchSec(); st.clockRun = false; st.ended = true;
     banner = {tag: '🏁 FINALE', text: scoreLine(), color: '#c62828', until: now() + 7000};
+    if (liveOn) setTimeout(() => stopLive(true), 3500);   // la diretta finisce dopo la scritta FINALE
     if (recording) {
       toast('🏁 Fine partita<br><small>chiudo la registrazione…</small>');
       setTimeout(stopRecording, 3000);      // 3 secondi per avere la scritta FINALE nel video
@@ -564,10 +590,92 @@ $('exitBtn').onclick = () => {
   $('menu').classList.add('hide'); closeCamera();
 };
 function closeCamera(){
+  stopLive(true);
   $('rec').classList.add('hide'); $('setup').classList.remove('hide');
   camStream?.getTracks().forEach(t => t.stop()); camStream = null;
   renderArchive();
 }
+
+/* ---------- DIRETTA YOUTUBE ----------
+   Il telefono manda il video (con tabellone) a pezzi da 1 secondo al ponte sul PC, che lo inoltra a YouTube.
+   È indipendente dalla registrazione: continua anche durante l'intervallo. */
+let liveOn = false, liveWs = null, liveRec = null, liveStart = 0, liveRetry = null, liveState = '';
+function liveUrl(){
+  let u = (cfg.liveUrl || '').trim(); if (!u) return '';
+  if (!/^[a-z]+:\/\//i.test(u)) u = 'wss://' + u;
+  return u.replace(/^http/i, 'ws').replace(/\/+$/, '');
+}
+$('liveBtn').onclick = () => {
+  if (liveOn) { ask('Chiudere la diretta?', 'La registrazione sul telefono continua.', '⏹ Chiudi diretta', () => stopLive()); return; }
+  if (!liveUrl() || !cfg.livePw) { toast('Prima imposta server e password<br><small>in "Diretta YouTube" nella prima schermata</small>'); return; }
+  liveOn = true; liveStart = now(); connectLive();
+};
+function connectLive(){
+  clearTimeout(liveRetry);
+  if (!liveOn || !camStream) return;
+  setLiveState('conn');
+  let ws;
+  try { ws = new WebSocket(liveUrl()); } catch (e) { liveOn = false; setLiveState(''); toast('Indirizzo del server non valido'); return; }
+  liveWs = ws;
+  ws.onopen = () => ws.send(JSON.stringify({pw: cfg.livePw, match: cfg.home + ' - ' + cfg.away}));
+  ws.onmessage = ev => {
+    if (typeof ev.data !== 'string') return;
+    let m = {}; try { m = JSON.parse(ev.data); } catch (e) {}
+    if (m.ok === true) startLiveRec(ws);
+    else if (m.ok === false) {
+      toast('Diretta: ' + (m.err || 'errore'));
+      if (/password/i.test(m.err || '')) liveOn = false;
+      ws.close();
+    }
+  };
+  ws.onclose = () => {
+    if (liveWs !== ws) return;
+    stopLiveRec(); liveWs = null;
+    if (liveOn) { setLiveState('retry'); liveRetry = setTimeout(connectLive, 3000); }   // rete persa: riprova da sola
+    else setLiveState('');
+  };
+}
+function startLiveRec(ws){
+  const out = cv.captureStream(30);
+  camStream.getAudioTracks().forEach(t => out.addTrack(t));
+  const mime = pickMime();
+  liveRec = new MediaRecorder(out, {mimeType: mime || undefined, videoBitsPerSecond: 2500000, audioBitsPerSecond: 128000});
+  liveRec.ondataavailable = e => { if (e.data && e.data.size && ws.readyState === 1) ws.send(e.data); };
+  liveRec.start(1000);
+  setLiveState('on'); toast('🔴 In diretta su YouTube<br><small>su YouTube compare dopo 10–20 secondi</small>');
+}
+function stopLiveRec(){ if (liveRec && liveRec.state !== 'inactive') { try { liveRec.stop(); } catch (e) {} } liveRec = null; }
+function stopLive(silent){
+  if (!liveOn && !liveWs) return;
+  liveOn = false; clearTimeout(liveRetry);
+  stopLiveRec();
+  const ws = liveWs; liveWs = null;
+  if (ws) setTimeout(() => { try { ws.close(); } catch (e) {} }, 1500);   // lascia partire l'ultimo pezzo
+  setLiveState(''); if (!silent) toast('Diretta chiusa');
+}
+function setLiveState(s){ liveState = s; updLive(); }
+function updLive(){
+  const b = $('liveBtn');
+  b.classList.toggle('live', liveState === 'on'); b.classList.toggle('wait', liveState === 'conn' || liveState === 'retry');
+  let t = 'LIVE';
+  if (liveState === 'on') { t = '● LIVE ' + fmt((now() - liveStart) / 1000); if (liveWs && liveWs.bufferedAmount > 3e6) t += ' ⚠️'; }
+  else if (liveState === 'conn') t = 'LIVE…';
+  else if (liveState === 'retry') t = 'LIVE ↻';
+  if (b.textContent !== t) b.textContent = t;
+}
+$('liveTest').onclick = () => {
+  const info = $('liveTestInfo');
+  if (!liveUrl() || !cfg.livePw) { info.textContent = 'Inserisci server e password.'; return; }
+  info.textContent = 'Provo…';
+  let ws, done = false;
+  const fine = t => { if (done) return; done = true; info.textContent = t; try { ws.close(); } catch (e) {} };
+  try { ws = new WebSocket(liveUrl()); } catch (e) { info.textContent = '❌ Indirizzo non valido.'; return; }
+  ws.onopen = () => ws.send(JSON.stringify({pw: cfg.livePw, test: true}));
+  ws.onmessage = ev => { let m = {}; try { m = JSON.parse(ev.data); } catch (e) {}
+    fine(m.ok ? '✅ Ponte raggiungibile e password giusta. Puoi andare in diretta.' : '❌ ' + (m.err || 'Risposta strana dal ponte.')); };
+  ws.onerror = () => fine('❌ Ponte non raggiungibile: controlla che AVVIA_DIRETTA sia aperto sul PC e che l\'indirizzo sia quello di oggi.');
+  setTimeout(() => fine('❌ Nessuna risposta dal ponte.'), 10000);
+};
 
 /* ---------- archivio partite ---------- */
 const getMatches = () => load('pc_matches', []);
@@ -679,17 +787,33 @@ async function openMatch(sid){
   $('match').classList.remove('hide');
 }
 
-async function shareFiles(files){
+const isAndroid = /Android/i.test(navigator.userAgent);
+const canShareFiles = files => !!(navigator.canShare && navigator.canShare({files}));
+async function shareNow(files){
+  try { await navigator.share({files}); } catch (e) { if (e.name !== 'AbortError') toast('Invio non riuscito: ' + e.message); }
+}
+async function downloadFiles(files){   // salva nella memoria (cartella Download)
+  for (const f of files) {
+    const a = document.createElement('a'); a.href = URL.createObjectURL(f); a.download = f.name;
+    document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 120000);
+    await new Promise(r => setTimeout(r, 700));
+  }
+  toast(files.length > 1 ? `📁 ${files.length} file salvati in Download` : '📁 Salvato in Download');
+}
+function shareFiles(files){
   if (!files.length) return;
-  if (navigator.canShare && navigator.canShare({files})) {
-    try { await navigator.share({files}); } catch (e) { if (e.name !== 'AbortError') alert('Salvataggio non riuscito: ' + e.message); }
+  if (isAndroid) {                     // Android: scegli tu tra memoria/galleria e altre app
+    const mb = files.reduce((a, f) => a + f.size, 0) / 1e6;
+    $('saveToInfo').textContent = `${files.length > 1 ? files.length + ' file' : files[0].name} · ${mb >= 1000 ? (mb/1000).toFixed(2) + ' GB' : mb.toFixed(1) + ' MB'}`;
+    $('saveShare').classList.toggle('hide', !canShareFiles(files));
+    $('saveMem').onclick = () => { $('saveTo').classList.add('hide'); downloadFiles(files); };
+    $('saveShare').onclick = () => { $('saveTo').classList.add('hide'); shareNow(files); };
+    $('saveCancel').onclick = () => $('saveTo').classList.add('hide');
+    $('saveTo').classList.remove('hide');
     return;
   }
-  for (const f of files) {           // senza menu di condivisione (es. PC): scarica
-    const a = document.createElement('a'); a.href = URL.createObjectURL(f); a.download = f.name;
-    document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 60000);
-    await new Promise(r => setTimeout(r, 500));
-  }
+  if (canShareFiles(files)) shareNow(files);   // iPhone: menu con Salva video (Foto) / Salva in File
+  else downloadFiles(files);                   // computer: scarica
 }
 $('mSaveVid').onclick = () => { const m = getMatch(curSid); shareFiles([new File([curVideo], m.base + '.' + (m.ext || 'mp4'), {type: curVideo.type})]); };
 $('mSaveClips').onclick = () => shareFiles(curClipFiles);
@@ -776,7 +900,7 @@ function updRec(){
   const b = $('recBtn');
   b.classList.toggle('on', recording && !paused); b.classList.toggle('paused', recording && paused);
   $('recTxt').textContent = recording ? (paused ? 'PAUSA ' : '') + fmt(recSec()) : 'REC';
-  updHalfCtl();
+  updHalfCtl(); updLive();
 }
 
 function stopRecording(){
